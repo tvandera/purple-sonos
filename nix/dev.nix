@@ -4,13 +4,15 @@ let
   Sonos = pkgs.callPackage ./sonos.nix {
     perlPackages = pkgs.perlPackages;
   };
-  fsonosSim = pkgs.callPackage ./fsonos-sim.nix {};
-  depsOnly = Sonos.propagatedBuildInputs;
-
+  # Optional: fsonosSim for integration tests
+  # fsonosSim = pkgs.callPackage ./fsonos-sim.nix {};
 in
 pkgs.mkShell {
   buildInputs = [
-    (pkgs.perl.withPackages (_: depsOnly))
+    (pkgs.perl.withPackages (ps: with ps; [
+      Sonos
+      Carton
+    ]))
     pkgs.nodejs
     pkgs.act
     pkgs.gh
@@ -18,6 +20,9 @@ pkgs.mkShell {
 
   shellHook = ''
     export PERL5LIB="$PWD/perl/lib''${PERL5LIB:+:}$PERL5LIB"
+    export PATH="$PWD/perl/local/bin:$PATH"
+    # Optional: Set fsonos-sim binary if you have it installed elsewhere
+    # export FSONOS_SIM_BIN="/path/to/fsonos"
     echo "Perl dev shell with Sonos dependencies"
   '';
 }
