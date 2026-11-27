@@ -21,6 +21,16 @@ To install this module type the following:
    make test
    make install
 
+DEVELOPMENT ENVIRONMENT
+
+This project uses direnv for dependency management. See ../DEVELOPMENT.md for
+complete setup instructions. In summary:
+
+   direnv allow              # Set up direnv (one time)
+   cd perl
+   carton install           # Install dependencies
+   carton exec -- perl -Ilib -e 'use Test::Harness; runtests(<t/*.t>)'
+
 SIMULATOR INTEGRATION TESTS
 
 The test suite includes an integration test against FrankenSonos' fsonos-sim.
@@ -61,5 +71,4 @@ Copyright (C) 2022 by Tom Vander Aa
 This library is free software; you can redistribute it and/or modify
 it under the same terms as Perl itself, either Perl version 5.36.0 or,
 at your option, any later version of Perl 5 you may have available.
-
 
