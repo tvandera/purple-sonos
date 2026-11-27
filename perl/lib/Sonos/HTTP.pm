@@ -14,6 +14,8 @@ use File::Spec::Functions    qw( catfile );
 use MIME::Types              ();
 use Scalar::Util::Numeric    qw( isint );
 use Carp                     qw( carp );
+use Digest::MD5              qw( md5_hex );
+use IO::Compress::Gzip       qw( gzip $GzipError );
 
 require Sonos::HTTP::Template;
 require Sonos::HTTP::Builder;
@@ -302,20 +304,46 @@ sub action {
 sub sendTemplateResponse( $self, $r, $diskpath ) {
     my %qf = $r->query_form;
 
-    # One of our templates, now fill in the parts we know
     my $template       = Sonos::HTTP::Template->new( $self->system(), $diskpath, \%qf );
     my $content_type   = $self->mimeTypeOf($diskpath);
     my $output         = encode( 'utf8', $template->output );
-    my $content_length = length $output;
-    my $response       = HTTP::Response->new(
-        200, undef,
-        [
-            "Content-Type"   => $content_type,
-            "Content-Length" => $content_length,
-        ],
-        $output
+    
+    # Calculate ETag for template output
+    my $etag = sprintf '"%s"', md5_hex($output);
+    
+    # Check If-None-Match (ETag-based conditional request)
+    if ( my $if_none_match = $r->header('If-None-Match') ) {
+        if ( $if_none_match eq $etag ) {
+            my $response = HTTP::Response->new(304);
+            $response->header( 'ETag'          => $etag );
+            $response->header( 'Cache-Control' => 'public, max-age=300' );
+            $r->respond($response);
+            return 1;
+        }
+    }
+    
+    my @headers = (
+        "Content-Type"   => $content_type,
+        "ETag"           => $etag,
+        "Cache-Control"  => 'public, max-age=300',
     );
+    
+    # Check if client accepts gzip compression
+    my $accept_encoding = $r->header('Accept-Encoding') // '';
+    if ( $accept_encoding =~ /gzip/i ) {
+        my $compressed_output;
+        if ( gzip( \$output, \$compressed_output ) ) {
+            $output = $compressed_output;
+            push @headers, "Content-Encoding" => "gzip";
+        }
+    }
+    
+    push @headers, "Content-Length" => length $output;
+    
+    my $response = HTTP::Response->new( 200, undef, \@headers, $output );
     $r->respond($response);
+    
+    return 1;
 }
 
 sub sendAlbumartResponse( $self, $r ) {
@@ -326,17 +354,37 @@ sub sendAlbumartResponse( $self, $r ) {
     return $self->sendError( $r, 404, "Album art not found" )
       unless defined($blob);
 
-    my $content_length = length $blob;
-    my $response       = HTTP::Response->new(
-        200, undef,
-        [
-            "Content-Type"   => $mime_type,
-            "Content-Length" => $content_length,
-
-            # "Content-Disposition" => "attachment; filename=\".$filename\"",
-        ],
-        $blob
+    # Album art is immutable by content (SHA-based), cache forever
+    my @headers = (
+        "Content-Type"   => $mime_type,
+        "ETag"           => sprintf( '"%s"', $sha ),
+        "Cache-Control"  => 'public, max-age=31536000',
     );
+    
+    # Check If-None-Match (ETag-based conditional request)
+    if ( my $if_none_match = $r->header('If-None-Match') ) {
+        if ( $if_none_match eq sprintf( '"%s"', $sha ) ) {
+            my $response = HTTP::Response->new(304);
+            $response->header( 'ETag'          => sprintf( '"%s"', $sha ) );
+            $response->header( 'Cache-Control' => 'public, max-age=31536000' );
+            $r->respond($response);
+            return 1;
+        }
+    }
+    
+    # Check if client accepts gzip compression
+    my $accept_encoding = $r->header('Accept-Encoding') // '';
+    if ( $accept_encoding =~ /gzip/i ) {
+        my $compressed_blob;
+        if ( gzip( \$blob, \$compressed_blob ) ) {
+            $blob = $compressed_blob;
+            push @headers, "Content-Encoding" => "gzip";
+        }
+    }
+    
+    push @headers, "Content-Length" => length $blob;
+    
+    my $response = HTTP::Response->new( 200, undef, \@headers, $blob );
     $r->respond($response);
 
     return 1;
@@ -346,17 +394,51 @@ sub sendFileResponse( $self, $r, $diskpath ) {
     my $blob           = read_file($diskpath);
     my $content_length = length $blob;
     my $mime_type      = $self->mimeTypeOf($diskpath);
-    my $response       = HTTP::Response->new(
-        200, undef,
-        [
-            "Content-Type"   => $mime_type,
-            "Content-Length" => $content_length,
-        ],
-        $blob
+    
+    # Determine cache control based on file type
+    my $cache_control = 'public, max-age=3600';
+    if ( $diskpath =~ /\.(jpg|jpeg|png|gif|ico|woff|woff2|ttf|eot)$/i ) {
+        $cache_control = 'public, max-age=86400';
+    }
+    
+    # Calculate ETag from file content and modification time
+    my $mtime = ( stat($diskpath) )[9];
+    my $etag  = sprintf '"%s-%x"', md5_hex($blob), $mtime;
+    
+    # Check If-None-Match (ETag-based conditional request)
+    if ( my $if_none_match = $r->header('If-None-Match') ) {
+        if ( $if_none_match eq $etag ) {
+            my $response = HTTP::Response->new(304);
+            $response->header( 'ETag'          => $etag );
+            $response->header( 'Cache-Control' => $cache_control );
+            $r->respond($response);
+            $self->log("  static (304 Not Modified)");
+            return 1;
+        }
+    }
+    
+    # Check if client accepts gzip compression
+    my $accept_encoding = $r->header('Accept-Encoding') // '';
+    my @headers = (
+        "Content-Type"   => $mime_type,
+        "ETag"           => $etag,
+        "Cache-Control"  => $cache_control,
     );
+    
+    if ( $accept_encoding =~ /gzip/i && length($blob) > 1024 ) {
+        my $compressed_blob;
+        if ( gzip( \$blob, \$compressed_blob ) ) {
+            $blob = $compressed_blob;
+            push @headers, "Content-Encoding" => "gzip";
+            $self->log("  static - gzip (original: $content_length, compressed: " . length($blob) . ")");
+        }
+    }
+    
+    push @headers, "Content-Length" => length $blob;
+    
+    my $response = HTTP::Response->new( 200, undef, \@headers, $blob );
     $r->respond($response);
-    $self->log("  raw - done");
-
+    
     return 1;
 }
 
@@ -398,10 +480,39 @@ sub restAPI( $self, $r ) {
             my $data   = $builder->$method();
             my $json   = $builder->to_json($data);
 
-            my $response = HTTP::Response->new(200);
-            $response->add_content($json);
-            $response->content_type("application/json; charset=UTF-8");
-            $response->content_length( length $response->content );
+            # Calculate ETag for JSON response
+            my $etag = sprintf '"%s"', md5_hex($json);
+            
+            # Check If-None-Match (ETag-based conditional request)
+            if ( my $if_none_match = $r->header('If-None-Match') ) {
+                if ( $if_none_match eq $etag ) {
+                    my $response = HTTP::Response->new(304);
+                    $response->header( 'ETag'          => $etag );
+                    $response->header( 'Cache-Control' => 'public, max-age=5' );
+                    $r->respond($response);
+                    return 1;
+                }
+            }
+
+            # Check if client accepts gzip compression
+            my $accept_encoding = $r->header('Accept-Encoding') // '';
+            my @headers = (
+                "Content-Type"   => "application/json; charset=UTF-8",
+                "ETag"           => $etag,
+                "Cache-Control"  => 'public, max-age=5',
+            );
+            
+            if ( $accept_encoding =~ /gzip/i ) {
+                my $compressed_json;
+                if ( gzip( \$json, \$compressed_json ) ) {
+                    $json = $compressed_json;
+                    push @headers, "Content-Encoding" => "gzip";
+                }
+            }
+            
+            push @headers, "Content-Length" => length $json;
+
+            my $response = HTTP::Response->new( 200, undef, \@headers, $json );
             $r->respond($response);
         }
     );

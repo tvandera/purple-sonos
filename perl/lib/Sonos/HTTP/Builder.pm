@@ -15,13 +15,18 @@ sub new {
     my ( $self, $system, $qf, %args ) = @_;
     my $class = ref($self) || $self;
 
+    my $json = JSON->new();
+    
+    # Only pretty-print if explicitly requested or in development
+    my $pretty = $qf->{pretty} || $ENV{SONOS_DEV};
+    $json->pretty($pretty ? 1 : 0);
+    $json->canonical(1)->convert_blessed(1)->utf8(1);
+
     $self = bless {
         _system => $system,
         _qf     => $qf,
-        _json   => JSON->new(),
+        _json   => $json,
     }, $class;
-
-    $self->{"_json"}->pretty(1)->canonical(1)->convert_blessed(1)->utf8(1);
 
     return $self;
 }
