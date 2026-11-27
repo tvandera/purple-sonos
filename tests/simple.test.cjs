@@ -36,6 +36,16 @@ function setupContext(initialState = {}) {
                     this.href = url; 
                 }
             }
+        },
+        XMLHttpRequest: function() {
+            return {
+                open: function() {},
+                send: function() {
+                    if (this.onload) this.onload();
+                },
+                onload: null,
+                onerror: null
+            };
         }
     });
     

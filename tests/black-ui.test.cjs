@@ -9,11 +9,23 @@ const source = fs.readFileSync(
 );
 
 function controls(zoneInfo) {
-    const context = vm.createContext({});
+    const context = vm.createContext({
+        XMLHttpRequest: function() {
+            return {
+                open: function() {},
+                send: function() {
+                    if (this.onload) this.onload();
+                },
+                onload: null,
+                onerror: null
+            };
+        }
+    });
     vm.runInContext(source, context);
     const commands = [];
     const updates = [];
     context.zone_info = zoneInfo;
+    context.last_update = 0;
     context.send = command => commands.push(command);
     context.updateText = (name, text) => updates.push([name, text]);
     return { context, commands, updates };
