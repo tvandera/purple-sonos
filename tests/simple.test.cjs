@@ -18,15 +18,75 @@ function setupContext(initialState = {}) {
                         innerHTML: '',
                         style: { display: '' },
                         src: '',
+                        className: '',
+                        id: id,
+                        children: [],
+                        childNodes: [],
                         scrollIntoView: function() {},
+                        appendChild: function(el) {
+                            this.children.push(el);
+                            this.childNodes.push(el);
+                        },
+                        setAttribute: function(name, value) {
+                            this[name] = value;
+                        },
+                        querySelectorAll: function(selector) {
+                            if (selector === 'li:not(.header)') {
+                                return this.children.filter(child => 
+                                    child.tagName === 'li' && !child.className.includes('header')
+                                );
+                            }
+                            return [];
+                        },
                         classList: {
                             toggle: function() {
                                 this._open = !this._open;
                             }
                         }
                     };
+                    // Initialize queue-list with header
+                    if (id === 'queue-list') {
+                        const headerLi = { 
+                            tagName: 'li', 
+                            className: 'header', 
+                            id: '', 
+                            children: [], 
+                            childNodes: [],
+                            appendChild: function(el) {
+                                this.children.push(el);
+                                this.childNodes.push(el);
+                            },
+                            setAttribute: function(name, value) {
+                                this[name] = value;
+                            }
+                        };
+                        context.elements[id].children.push(headerLi);
+                        context.elements[id].childNodes.push(headerLi);
+                    }
                 }
                 return context.elements[id];
+            },
+            createElement: (tag) => {
+                return {
+                    tagName: tag,
+                    className: '',
+                    id: '',
+                    children: [],
+                    childNodes: [],
+                    src: '',
+                    innerHTML: '',
+                    textContent: '',
+                    appendChild: function(el) {
+                        this.children.push(el);
+                        this.childNodes.push(el);
+                    },
+                    setAttribute: function(name, value) {
+                        this[name] = value;
+                    },
+                    remove: function() {
+                        this._removed = true;
+                    }
+                };
             }
         },
         window: {

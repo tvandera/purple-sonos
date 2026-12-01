@@ -27,6 +27,10 @@ function updateToggle(first, second, doFirst) {
 
 // Render the current track, transport, volume, and artwork.
 function drawControl() {
+    if (!zone_info) {
+        return;
+    }
+
     var info = "";
 
     if (zone_info.av.title) {
@@ -58,7 +62,72 @@ function drawControl() {
     if (!image) image = "tiles/missingaa_lite.svg";
     updateSrc('albumart', image);
 
+    renderQueue();
     update();
+}
+
+// Render the queue from zone_info data.
+function renderQueue() {
+    var queueList = document.getElementById("queue-list");
+    if (!queueList) {
+        return;
+    }
+
+    // Remove all queue item elements (keep the header)
+    var items = queueList.querySelectorAll('li:not(.header)');
+    items.forEach(function(item) {
+        item.remove();
+    });
+
+    // If zone_info isn't loaded or no queue, just show header
+    if (!zone_info || !zone_info.queue) {
+        return;
+    }
+
+    // Create and append queue items
+    var queueItems = zone_info.queue.items || [];
+    for (var i = 0; i < queueItems.length; i++) {
+        var item = queueItems[i];
+
+        // Create list item
+        var li = document.createElement('li');
+        li.setAttribute('onclick', "seek('" + escapeHtml(item.arg) + "');");
+
+        // Create image
+        var img = document.createElement('img');
+        img.className = 'albumart';
+        img.src = escapeHtml(item.albumart || 'tiles/missingaa_lite.svg');
+        li.appendChild(img);
+
+        // Create content div
+        var contentDiv = document.createElement('div');
+
+        // Create title
+        var titleP = document.createElement('p');
+        titleP.className = 'title';
+        titleP.textContent = item.title || '';
+        contentDiv.appendChild(titleP);
+
+        // Create artist
+        var artistP = document.createElement('p');
+        artistP.className = 'artist';
+        artistP.textContent = item.artist || '';
+        contentDiv.appendChild(artistP);
+
+        // Add content div to list item
+        li.appendChild(contentDiv);
+
+        // Add list item to queue list
+        queueList.appendChild(li);
+    }
+}
+
+// Escape HTML special characters for safe rendering.
+function escapeHtml(text) {
+    if (!text) return '';
+    var div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
 }
 
 

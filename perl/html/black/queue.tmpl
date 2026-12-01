@@ -1,6 +1,6 @@
 <div id="queue">
     <div id="queuedata">
-        <ul>
+        <ul id="queue-list">
             <li class="header">
                 <button type="button" class="queue-toggle" onclick="toggleQueue();" aria-label="Toggle queue">
                     <img src="svg/queue.png" alt="">
@@ -10,15 +10,6 @@
                     <p class="buttons" onclick="removeall()">Remove All</p>
                 </div>
             </li>
-            [% FOREACH item IN player.queue.items %]
-                <li onclick="seek('[% item.arg %]');">
-                    <img class="albumart" src="[% item.albumart %]" />
-                    <div>
-                        <p class="title">[% item.title %]</p>
-                        <p class="artist">[% item.artist %]</p>
-                    </div>
-                </li>
-            [% END %]
         </ul>
     </div>
 </div>
