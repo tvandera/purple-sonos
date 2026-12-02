@@ -35,7 +35,7 @@ sonos.start = function() {
 
 sonos.sendAction = function(zoneId, action, other) {
     if (!other) other = "";
-    sonos._loadData("/api?nowait=1&action=" + action + "&zone=" + zoneId + other);
+    sonos._loadData("/api?timeout=0&action=" + action + "&zone=" + zoneId + other);
 }
 
 sonos.sendControlAction = function(zoneId, action) {

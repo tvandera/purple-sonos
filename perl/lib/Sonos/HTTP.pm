@@ -16,6 +16,7 @@ use Scalar::Util::Numeric    qw( isint );
 use Carp                     qw( carp );
 use Digest::MD5              qw( md5_hex );
 use IO::Compress::Gzip       qw( gzip $GzipError );
+use IO::Async::Timer::Countdown ();
 
 require Sonos::HTTP::Template;
 require Sonos::HTTP::Builder;
@@ -290,14 +291,36 @@ sub action {
 
     my ( $service, $code ) = @{ $dispatch->{ lc $action } };
 
-    my $nowait = !$code->() || $qf{nowait};
+    # timeout=0 means don't wait; timeout > 0 (N seconds) means wait for action completion
+    # Default timeout is 5 seconds
+    my $timeout = defined $qf{timeout} ? $qf{timeout} : 5;
+    my $no_wait = !$code->() || ($timeout == 0);
 
-    # do immediately if $nowait
-    return $do_after->() if ($nowait);
+    # return immediately if timeout is 0
+    return $do_after->() if ($no_wait);
 
-    # delay the response until the action
-    # has taken effect
-    $service->onUpdate($do_after);
+    # Set up a timeout timer and wait for action completion
+    my $timer_called = 0;
+    my $timer = IO::Async::Timer::Countdown->new(
+        delay => $timeout,
+        on_expire => sub {
+            $timer_called = 1;
+            $do_after->();
+        },
+    );
+    $self->{_loop}->add($timer);
+    $timer->start();
+
+    # Register callback to call do_after when service updates
+    my $called = 0;
+    my $callback = sub {
+        return if $called || $timer_called;
+        $called = 1;
+        $timer->stop() if defined $timer;
+        $do_after->();
+    };
+
+    $service->onUpdate($callback) if defined $service;
 }
 
 ###############################################################################

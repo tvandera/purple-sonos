@@ -69,5 +69,8 @@ volume:
 savename:
     - save current queue with this name
 
-nowait = 0|1:
-    - perform action, do not wait for update
+timeout = 0|N:
+    - timeout=0: perform action without waiting for server update (immediate response)
+    - timeout=N (N > 0): wait up to N seconds for action to complete and state update
+    - default: 5 (wait up to 5 seconds for update)
+
