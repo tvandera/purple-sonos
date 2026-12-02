@@ -12,6 +12,7 @@ pkgs.mkShell {
     (pkgs.perl.withPackages (ps: with ps; [
       Sonos
       Carton
+      NetAsyncHTTP
     ]))
     pkgs.nodejs
     pkgs.act

@@ -371,44 +371,48 @@ sub sendTemplateResponse( $self, $r, $diskpath ) {
 
 sub sendAlbumartResponse( $self, $r ) {
     my $uri = $r->as_http_request()->uri();
-    my ( $sha, $mime_type, $blob, $filename ) =
-      $self->system()->albumArtCache()->get($uri);
+    $self->system()->albumArtCache()->getAsync(
+        $uri,
+        sub ( $sha, $mime_type, $blob, $filename ) {
+            return $self->sendError( $r, 404, "Album art not found" )
+              unless defined($blob);
 
-    return $self->sendError( $r, 404, "Album art not found" )
-      unless defined($blob);
+            # Album art is immutable by content (SHA-based), cache forever
+            my @headers = (
+                "Content-Type"   => $mime_type,
+                "ETag"           => sprintf( '"%s"', $sha ),
+                "Cache-Control"  => 'public, max-age=31536000',
+            );
 
-    # Album art is immutable by content (SHA-based), cache forever
-    my @headers = (
-        "Content-Type"   => $mime_type,
-        "ETag"           => sprintf( '"%s"', $sha ),
-        "Cache-Control"  => 'public, max-age=31536000',
-    );
-    
-    # Check If-None-Match (ETag-based conditional request)
-    if ( my $if_none_match = $r->header('If-None-Match') ) {
-        if ( $if_none_match eq sprintf( '"%s"', $sha ) ) {
-            my $response = HTTP::Response->new(304);
-            $response->header( 'ETag'          => sprintf( '"%s"', $sha ) );
-            $response->header( 'Cache-Control' => 'public, max-age=31536000' );
+            # Check If-None-Match (ETag-based conditional request)
+            if ( my $if_none_match = $r->header('If-None-Match') ) {
+                if ( $if_none_match eq sprintf( '"%s"', $sha ) ) {
+                    my $response = HTTP::Response->new(304);
+                    $response->header( 'ETag'          => sprintf( '"%s"', $sha ) );
+                    $response->header( 'Cache-Control' => 'public, max-age=31536000' );
+                    $r->respond($response);
+                    return 1;
+                }
+            }
+
+            # Check if client accepts gzip compression
+            my $accept_encoding = $r->header('Accept-Encoding') // '';
+            if ( $accept_encoding =~ /gzip/i ) {
+                my $compressed_blob;
+                if ( gzip( \$blob, \$compressed_blob ) ) {
+                    $blob = $compressed_blob;
+                    push @headers, "Content-Encoding" => "gzip";
+                }
+            }
+
+            push @headers, "Content-Length" => length $blob;
+
+            my $response = HTTP::Response->new( 200, undef, \@headers, $blob );
             $r->respond($response);
+
             return 1;
         }
-    }
-    
-    # Check if client accepts gzip compression
-    my $accept_encoding = $r->header('Accept-Encoding') // '';
-    if ( $accept_encoding =~ /gzip/i ) {
-        my $compressed_blob;
-        if ( gzip( \$blob, \$compressed_blob ) ) {
-            $blob = $compressed_blob;
-            push @headers, "Content-Encoding" => "gzip";
-        }
-    }
-    
-    push @headers, "Content-Length" => length $blob;
-    
-    my $response = HTTP::Response->new( 200, undef, \@headers, $blob );
-    $r->respond($response);
+    );
 
     return 1;
 }

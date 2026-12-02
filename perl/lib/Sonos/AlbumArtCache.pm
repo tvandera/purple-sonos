@@ -12,7 +12,7 @@ use File::Slurp    qw( read_file write_file );
 use Sonos::CachePath qw( cache_dir cache_file );
 use URI::WithBase  ();
 use Digest::SHA    qw( sha256_hex );
-use LWP::UserAgent ();
+use Net::Async::HTTP ();
 
 use IO::Scalar;
 use File::MimeInfo::Magic ();
@@ -29,9 +29,10 @@ sub new {
     my $class = ref($self) || $self;
 
     $self = bless {
-        _system    => $system,
-        _album_art => {},
-        _useragent => LWP::UserAgent->new(),
+        _system     => $system,
+        _album_art  => {},
+        _httpclient => undef,
+        _inflight   => {},
     }, $class;
 
     $self->load();
@@ -103,15 +104,23 @@ sub resize( $self, $blob ) {
 # returns a JPEG/PNG/.. blob
 # - cache key: albumArtURI
 # - cache values: [ sha of blob, mime-type, blob ]
-sub get( $self, $uri ) {
+sub getAsync( $self, $uri, $callback ) {
     my $sha = sha256_hex($uri);
 
     # in memory cache?
     my $cache_ref = $self->{_album_art}->{$sha};
     if ( defined $cache_ref ) {
         $self->system()->log( "aacache", "hit [$uri]" );
-        return $sha, @$cache_ref;
+        $callback->( $sha, @$cache_ref );
+        return;
     }
+
+    if ( exists $self->{_inflight}->{$sha} ) {
+        push @{ $self->{_inflight}->{$sha} }, $callback;
+        return;
+    }
+
+    $self->{_inflight}->{$sha} = [$callback];
 
     # choose a random player to download from
     my @players  = $self->system()->players();
@@ -119,34 +128,71 @@ sub get( $self, $uri ) {
     my $baseurl  = $player->location();
     my $full_uri = URI::WithBase->new( $uri, $baseurl );
 
-    my ( $mime_type, $blob, $filename ) = ( undef, undef, undef );
+    my $httpclient = $self->{_httpclient};
+    unless ( defined $httpclient ) {
+        $httpclient = Net::Async::HTTP->new(
+            max_connections_per_host => 4,
+            timeout                  => 180,
+        );
+        $self->system()->loop()->add($httpclient);
+        $self->{_httpclient} = $httpclient;
+    }
 
+    my ( $future, $request_failed );
     try {
-        my $response = $self->{_useragent}->get( $full_uri->abs() );
-        if ( $response->is_success() ) {
-            $blob = $response->content;
-            $blob = $self->resize($blob);
-
-            # Sonos returns the wrong or no mime type, determine from blob
-            $mime_type = $self->mimeTypeOf($blob);
-            $filename  = sha256_hex($blob) . "." . $self->extensionOf($blob);
-
-            # also write blob to file cache
-            my $full_filename = $self->cacheDir() . "/" . $filename;
-            write_file( $full_filename, $blob ) unless -e $full_filename;
-        }
+        $future = $httpclient->do_request( uri => $full_uri->abs() );
     }
     catch {
         $self->system()->log( "aacache", "failed [$uri]: $_" );
+        $self->_finishGet( $sha, $uri, [ undef, undef, undef ] );
+        $request_failed = 1;
     };
+    return if $request_failed;
 
-    # save + write json
-    $self->{_album_art}->{$sha} = [ $mime_type, $blob, $filename ];
+    $future->on_done(
+        sub ($response) {
+            my ( $mime_type, $blob, $filename );
+            try {
+                if ( $response->is_success() ) {
+                    $blob = $response->content;
+                    $blob = $self->resize($blob);
+
+                    # Sonos returns the wrong or no mime type, determine from blob
+                    $mime_type = $self->mimeTypeOf($blob);
+                    $filename  = sha256_hex($blob) . "." . $self->extensionOf($blob);
+
+                    # also write blob to file cache
+                    my $full_filename = $self->cacheDir() . "/" . $filename;
+                    write_file( $full_filename, $blob ) unless -e $full_filename;
+                }
+            }
+            catch {
+                $self->system()->log( "aacache", "failed [$uri]: $_" );
+                ( $mime_type, $blob, $filename ) = ( undef, undef, undef );
+            };
+
+            $self->_finishGet( $sha, $uri, [ $mime_type, $blob, $filename ] );
+        }
+    );
+
+    $future->on_fail(
+        sub ($failure) {
+            $self->system()->log( "aacache", "failed [$uri]: $failure" );
+            $self->_finishGet( $sha, $uri, [ undef, undef, undef ] );
+        }
+    );
+
+    return;
+}
+
+sub _finishGet( $self, $sha, $uri, $cache_ref ) {
+    $self->{_album_art}->{$sha} = $cache_ref;
     $self->save();
 
     $self->system()->log( "aacache", "miss [$uri]" );
 
-    return $sha, $mime_type, $blob, $filename;
+    my $callbacks = delete $self->{_inflight}->{$sha};
+    $_->( $sha, @$cache_ref ) for @$callbacks;
 }
 
 1;

@@ -56,6 +56,7 @@ WriteMakefile(
         'LWP::UserAgent'             => 0,
         'MIME::Base64'                => 0,
         'MIME::Types'                 => 0,
+        'Net::Async::HTTP'           => 0,
         'Net::Async::HTTP::Server'   => 0,
         'Scalar::Util::Numeric'      => 0,
         'SOAP::Lite'                 => 0,

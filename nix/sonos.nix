@@ -91,7 +91,7 @@ perlPackages.buildPerlPackage rec {
   src = ../perl;
   propagatedBuildInputs = with perlPackages; [
       Carp DataDumper DigestSHA Encode LogLog4perl ListMoreUtils FileSlurp FileBaseDir
-      HTMLParser TemplateToolkit HTTPDaemon NetAsyncHTTPServer IOCompress
+      HTMLParser TemplateToolkit HTTPDaemon NetAsyncHTTP NetAsyncHTTPServer IOCompress
       ImageResize
       IO IOAsync JSON LWPMediaTypes LWP MIMEBase64 MIMETypes FileMimeInfo SOAPLite
       Socket TimeHiRes URI XMLSimple XMLLiberal XMLLibXMLSimple JSONXS

@@ -10,6 +10,7 @@ requires 'HTML::Entities';
 requires 'HTML::Parser';
 requires 'Template';
 requires 'HTTP::Daemon';
+requires 'Net::Async::HTTP';
 requires 'Net::Async::HTTP::Server';
 
 requires 'UPnP::ControlPoint', '0.5',
