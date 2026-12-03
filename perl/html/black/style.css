@@ -396,7 +396,8 @@ h4#nowplayinglabel {
     display: inline-block;
 }
 #music li div,
-#queuedata li div {
+#queuedata li div,
+#queuedata .header div {
     flex: 1 1 auto;
     min-width: 0;
     display: inline-block;
@@ -438,16 +439,34 @@ h4#nowplayinglabel {
     width: auto;
 }
 
-#music li.header {
+#music li.header,
+#queuedata .header {
         background: #fff;
         color: #000;
         font-size: 18px;
 	width: 100%;
 }
 
-li.header div {
+#music li.header div,
+#queuedata .header div {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+#queuedata .header {
+    display: flex;
+    align-items: flex-start;
+    margin: 2px;
+    padding: 2px;
+    border-bottom: 1px dotted #999;
+}
+
+#queuedata .header img {
+    width: clamp(32px, 8vw, 40px);
+    height: auto;
+    flex: 0 0 auto;
+    vertical-align: top;
+    display: inline-block;
 }
 
 p#musicpath {
@@ -562,7 +581,8 @@ body {
 }
 
 #music li img,
-#queuedata li img {
+#queuedata li img,
+#queuedata .header img {
     width: 40px;
 }
 

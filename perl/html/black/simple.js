@@ -73,13 +73,9 @@ function renderQueue() {
         return;
     }
 
-    // Remove all queue item elements (keep the header)
-    var items = queueList.querySelectorAll('li:not(.header)');
-    items.forEach(function(item) {
-        item.remove();
-    });
+    queueList.innerHTML = "";
 
-    // If zone_info isn't loaded or no queue, just show header
+    // If zone_info isn't loaded or no queue, leave the list empty
     if (!zone_info || !zone_info.queue) {
         return;
     }
