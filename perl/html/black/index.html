@@ -2,10 +2,14 @@
 
 <main id="onepage">
     [% INCLUDE "zones.tmpl" %]
-    <div id="library-column">
-        [% INCLUDE "music.tmpl" %]
+    <div id="content-columns">
+        <div id="library-column">
+            <div id="library-inner">
+                [% INCLUDE "music.tmpl" %]
+            </div>
+        </div>
+        [% INCLUDE "playing.tmpl" %]
     </div>
-    [% INCLUDE "playing.tmpl" %]
     [% INCLUDE "queue.tmpl" %]
 </main>
 

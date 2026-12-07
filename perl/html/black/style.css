@@ -49,8 +49,8 @@ a {
     grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.8fr);
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-        "zones zones"
-        "library playing";
+        "zones"
+        "content";
     align-items: stretch;
     gap: 12px;
 }
@@ -64,8 +64,21 @@ a {
     grid-area: zones;
 }
 
+#content-columns {
+    grid-area: content;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.8fr);
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+}
+
 #library-column {
-    grid-area: library;
+    min-width: 0;
+    min-height: 0;
+}
+
+#library-inner {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -108,7 +121,11 @@ a {
 }
 
 #playing {
-    grid-area: playing;
+    min-width: 0;
+    min-height: 0;
+}
+
+#playing-inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) max-content max-content minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto auto auto;
@@ -177,20 +194,14 @@ a {
 }
 
 @media (max-width: 760px) {
-    #onepage {
+    #content-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-areas:
-            "zones zones"
-            "library playing";
     }
 }
 
 @media (max-width: 540px) {
-    #onepage {
+    #content-columns {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-areas:
-            "zones zones"
-            "library playing";
     }
 
     #control,
@@ -490,70 +501,135 @@ body {
 }
 
 #onepage {
-    display: block;
-    height: auto;
-    min-height: calc(100vh - 16px);
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+    height: calc(100vh - 16px);
 }
 
 #onepage:after {
-    content: "";
-    display: table;
-    clear: both;
+    content: none;
 }
 
 #zones {
-    width: 100%;
+    display: table-row;
+}
+
+#content-columns {
+    display: table-row;
+    height: 100%;
+}
+
+#library-column,
+#playing {
+    display: table-cell;
+    width: 50%;
+    height: 100%;
+    vertical-align: top;
 }
 
 #library-column {
-    display: block;
-    float: left;
-    width: 50%;
-    overflow: visible;
     padding-right: 6px;
 }
 
+#playing {
+    padding-left: 6px;
+}
+
+#library-inner,
+#playing-inner {
+    position: relative;
+    height: 100%;
+}
+
 #music {
-    max-height: 45vh;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 60px;
+    left: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
 }
 
 #music-shortcuts {
-    margin-bottom: 12px;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: table;
+    table-layout: fixed;
+    width: 100%;
 }
 
-#playing {
+#music-shortcuts a {
+    display: table-cell;
+    vertical-align: middle;
+}
+
+#music-shortcuts img {
     display: block;
-    float: right;
-    width: 50%;
-    overflow: visible;
-    padding-left: 6px;
+    margin: 0 auto 3px;
 }
 
 #current-track-info {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 140px;
+    left: 0;
     display: block;
     text-align: center;
 }
 
 #current-track-info label {
+    position: absolute;
+    bottom: 0;
+    left: 0;
     display: block;
-    height: auto;
-    min-height: 4em;
+    height: 4em;
+    margin: 0;
 }
 
 #albumart {
     display: block;
     width: auto;
-    height: auto;
+    height: calc(100% - 5em);
     max-width: 100%;
-    max-height: 50vh;
+    max-height: calc(100% - 5em);
     margin: 10px auto;
 }
 
-#control,
+#control {
+    position: absolute;
+    bottom: 90px;
+    width: 100%;
+    display: block;
+    text-align: center;
+}
+
+#mute,
 #volumes {
-    gap: 0;
+    position: absolute;
+    bottom: 46px;
+    display: block;
+}
+
+#mute {
+    right: 50%;
+    margin-right: 54px;
+}
+
+#volumes {
+    left: 50%;
+    margin: 0 0 0 -48px;
+    white-space: nowrap;
+}
+
+#queueicon {
+    position: absolute;
+    right: 0;
+    bottom: 0;
 }
 
 #control img,
@@ -595,6 +671,7 @@ body {
         display: grid;
         height: calc(100vh - 16px);
         height: calc(100dvh - 16px);
+        grid-template-columns: minmax(0, 1fr);
     }
 
     #onepage:after {
@@ -602,46 +679,77 @@ body {
     }
 
     #zones {
-        width: auto;
+        display: block;
+    }
+
+    #content-columns {
+        display: grid;
+        height: auto;
     }
 
     #library-column {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        float: none;
-        min-height: 0;
-        overflow: hidden;
+        display: block;
+        height: auto;
         width: auto;
         padding: 0;
     }
 
+    #library-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+
     #music {
+        position: static;
         flex: 1 1 auto;
         max-height: none;
         min-height: 0;
     }
 
     #music-shortcuts {
-        margin-bottom: 0;
+        position: static;
+        display: flex;
+        width: auto;
+    }
+
+    #music-shortcuts a {
+        display: flex;
+    }
+
+    #music-shortcuts img {
+        display: inline;
+        margin: 0;
     }
 
     #playing {
-        display: grid;
-        float: none;
-        overflow: hidden;
+        display: block;
+        height: auto;
         width: auto;
         padding: 0;
     }
 
+    #playing-inner {
+        position: static;
+        display: grid;
+        height: 100%;
+        overflow: hidden;
+    }
+
     #current-track-info {
+        position: static;
         display: flex;
         text-align: inherit;
     }
 
     #current-track-info label {
+        position: static;
         height: 4em;
         min-height: 0;
+        margin: 5px;
     }
 
     #albumart {
@@ -656,6 +764,25 @@ body {
     #control img,
     #volumes img {
         height: auto;
+        margin: 0;
+    }
+
+    #control,
+    #mute,
+    #volumes,
+    #queueicon {
+        position: static;
+    }
+
+    #control,
+    #volumes {
+        display: flex;
+        width: auto;
+        margin: 10px 0;
+    }
+
+    #mute {
+        display: flex;
         margin: 0;
     }
 
