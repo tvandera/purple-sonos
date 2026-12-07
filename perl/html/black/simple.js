@@ -145,10 +145,9 @@ function toggleQueue() {
     if (queue) queue.classList.toggle("open");
 }
 
-
 // Open the music browser for the selected query.
 function browse(music_arg) {
-    window.location.href = "index.html?" + zone_arg + music_arg + "&action=Browse";
+    window.location.href = "index.html?" + zone_arg + music_arg;
 }
 // Select a zone and preserve the current music query.
 function zone(name) {
@@ -180,29 +179,28 @@ function update() {
     if (!zone_arg) return;
 
     cmd = zone_info ? "Wait" : "None";
-    r = send(
-        cmd = cmd,
-        what = "zone",
-        onload = function () {
-            zone_info = JSON.parse(this.responseText);
-            last_update = zone_info.last_update;
-            drawControl();
-        }
-    );
+    r = send(cmd, "", function () {
+        zone_info = JSON.parse(this.responseText);
+        last_update = zone_info.last_update;
+        drawControl();
+    }, "zone");
 }
 
 // Send an API request and optionally invoke a callback on completion.
-function send(cmd, what, onload) {
+function send(cmd, params, callback, what) {
+    if (typeof params === "undefined") params = "";
+    if (typeof callback === "undefined") callback = null;
     if (typeof what === "undefined") what = "none";
-    if (typeof onload === "undefined") onload = null;
-    var timeout = onload ? "5" : "0";
 
-    var url = '/api?what=' + what + '&timeout=' + timeout + '&' + zone_arg + 'action=' + cmd + '&lastupdate=' + last_update;
+    var timeout = callback ? 5 : 0;
+    var url = '/api?what=' + what + '&timeout=' + timeout + '&' + zone_arg + 'action=' + cmd;
+    if (params) url += '&' + params;
+    if (last_update) url += '&lastupdate=' + last_update;
     var r = new XMLHttpRequest();
     r.open("GET", url, true);
-    if (onload) {
+    if (callback) {
         r.onreadystatechange = function () {
-            if (r.readyState === 4) onload.call(r);
+            if (r.readyState === 4) callback.call(r);
         };
     }
 
@@ -210,37 +208,29 @@ function send(cmd, what, onload) {
     return r;
 }
 
-// Send a command, then navigate to the requested view.
-function sendAndGo(cmd, next) {
-    r = send(cmd, "none", function () { goto(next); });
-}
-
 //---
 // Queue actions
 //---
 
-// Reload with a queue action and the selected page context.
-function queueAction(action, extra, itemArg, next) {
-    var pageMusic = (typeof itemArg === "undefined") ? music_arg : itemArg;
-    var url = "index.html?" + zone_arg + "action=" + action + "&" + pageMusic + (extra || "");
-    window.location.href = url + (next ? "#" + next : "");
-}
 // Clear every item from the queue.
-function removeall() { queueAction("RemoveAll"); }
+function removeall() { send("RemoveAll"); }
 // Seek to the supplied queue position or time.
-function seek(to) { queueAction("Seek", to); }
+function seek(queue_arg) { send("Seek", queue_arg); }
 // Start playback of the selected music query.
-function play(music_arg) { queueAction("play", "", music_arg, "playing"); }
+function play(music_arg) { send("play", music_arg); }
 // Add the selected music query to the queue and open playback.
-function add(music_arg) { queueAction("add", "", music_arg, "playing"); }
+function add(music_arg) { send("add", music_arg); }
 
-// Volume controls
+//--
+//  Volume controls
+// --
+
 // Lower volume by five points, clamped to the minimum.
 function softer() {
     if (!zone_info || !zone_info.render) return;
     zone_info.render.volume -= 5;
     if (zone_info.render.volume < 0) zone_info.render.volume = 0;
-    send('SetVolume&volume=' + zone_info.render.volume);
+    send('SetVolume', 'volume=' + zone_info.render.volume);
     updateText("volume", "" + zone_info.render.volume + "%");
 }
 
@@ -249,7 +239,7 @@ function louder() {
     if (!zone_info || !zone_info.render) return;
     zone_info.render.volume = Number(zone_info.render.volume) + 5;
     if (zone_info.render.volume > 100) zone_info.render.volume = 100;
-    send('SetVolume&volume=' + zone_info.render.volume);
+    send('SetVolume', 'volume=' + zone_info.render.volume);
     updateText("volume", "" + zone_info.render.volume + "%");
 }
 
