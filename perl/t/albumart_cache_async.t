@@ -2,7 +2,12 @@ use strict;
 use warnings;
 
 use Digest::SHA qw(sha256_hex);
+use Future;
+use HTTP::Response;
+use IO::Async::Loop;
+use Net::Async::HTTP::Server;
 use Test::More;
+use URI ();
 
 use Sonos::AlbumArtCache;
 
@@ -67,8 +72,9 @@ use Sonos::AlbumArtCache;
     }
 
     sub do_request {
-        my ($self) = @_;
+        my ( $self, %args ) = @_;
         $self->{requests}++;
+        $self->{request_uri} = $args{uri};
         return $self->{future} = TestAlbumArtFuture->new();
     }
 }
@@ -140,5 +146,93 @@ is( scalar @successful_result, 0, 'does not complete a successful request before
 $successful_future->succeed( bless( {}, 'TestAlbumArtResponse' ) );
 is( $successful_result[1], 'image/jpeg', 'returns the detected image type' );
 is( $successful_result[2], 'original image resized', 'returns the processed image blob' );
+
+subtest 'resolves album art URLs to URI objects accepted by the HTTP client' => sub {
+    my $path = '/getaa?u=x-file-cifs%3a%2f%2fpi4%2fMusic%2frobbie_ii.mp3&v=240';
+    my $url = 'http://sonos.local:1400' . $path;
+    for my $uri ( $path, URI->new($path), URI->new('http://other-player:1400' . $path) ) {
+        my $expected = "$uri" =~ m{^http:} ? "$uri" : $url;
+        $cache->getAsync( $uri, sub {} );
+        isa_ok( $client->{request_uri}, 'URI', 'outgoing request URI' );
+        is( "" . $client->{request_uri}, $expected, 'resolves the host and preserves the encoded query' );
+        $client->{future}->fail('upstream unavailable');
+        delete $cache->{_album_art}->{ sha256_hex($uri) };
+    }
+};
+
+subtest 'real HTTP requests complete and time out without caller-held futures' => sub {
+    my $loop = IO::Async::Loop->new();
+    my @requests;
+    my $server = Net::Async::HTTP::Server->new(
+        on_request => sub {
+            my ( $server, $request ) = @_;
+            push @requests, $request;
+            my %query = $request->query_form;
+            if ( $query{u} eq 'live-success' ) {
+                my $blob = 'original image';
+                $request->respond( HTTP::Response->new(
+                    200, undef, [ 'Content-Length' => length($blob) ], $blob,
+                ) );
+            }
+        },
+    );
+    $loop->add($server);
+    my $listening = $server->listen(
+        addr => {
+            family   => 'inet',
+            socktype => 'stream',
+            ip       => '127.0.0.1',
+            port     => 0,
+        },
+    );
+    $loop->await($listening);
+    $listening->get();
+    my $base = 'http://127.0.0.1:' . $server->read_handle->sockport;
+    my $httpclient = Net::Async::HTTP->new( timeout => 0.2 );
+    $loop->add($httpclient);
+
+    my $live_system = TestAlbumArtSystem->new();
+    my $live_cache = bless {
+        _system     => $live_system,
+        _album_art  => {},
+        _httpclient => $httpclient,
+        _inflight   => {},
+    }, 'Sonos::AlbumArtCache';
+
+    for my $case ( 'live-success', 'live-timeout' ) {
+        my $uri = "$base/getaa?u=$case";
+        my $completed = $loop->new_future();
+        my @results;
+        my $callback = sub {
+            push @results, [@_];
+            $completed->done() if @results == 2;
+        };
+        $live_cache->getAsync( $uri, $callback );
+        $live_cache->getAsync( $uri, $callback );
+        my $guard = $loop->delay_future( after => 3 );
+        $loop->await( Future->wait_any( $completed, $guard ) );
+        $guard->cancel();
+
+        ok( $completed->is_done, "$case completes both waiting callbacks" );
+        is( scalar @results, 2, "$case invokes each callback exactly once" );
+        if ( @results == 2 ) {
+            is_deeply( $results[0], $results[1], "$case shares the result with coalesced requests" );
+            is(
+                $results[0]->[2],
+                $case eq 'live-success' ? 'original image resized' : undef,
+                "$case returns the expected image or failure",
+            );
+        }
+        ok( !exists $live_cache->{_inflight}->{ sha256_hex($uri) }, "$case clears the in-flight request" );
+    }
+    is( scalar @requests, 2, 'coalesced requests cause only one upstream request per URI' );
+    ok(
+        scalar( grep { $_->[1] =~ /Timed out/ } @{ $live_system->{logs} } ),
+        'logs the upstream timeout',
+    );
+
+    $loop->remove($httpclient);
+    $loop->remove($server);
+};
 
 done_testing();

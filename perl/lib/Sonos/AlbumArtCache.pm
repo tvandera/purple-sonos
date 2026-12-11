@@ -10,7 +10,7 @@ use Try::Tiny      qw( catch try );
 use JSON::XS       qw( decode_json encode_json );
 use File::Slurp    qw( read_file write_file );
 use Sonos::CachePath qw( cache_dir cache_file );
-use URI::WithBase  ();
+use URI            ();
 use Digest::SHA    qw( sha256_hex );
 use Net::Async::HTTP ();
 
@@ -116,17 +116,17 @@ sub getAsync( $self, $uri, $callback ) {
     }
 
     if ( exists $self->{_inflight}->{$sha} ) {
-        push @{ $self->{_inflight}->{$sha} }, $callback;
+        push @{ $self->{_inflight}->{$sha}->{callbacks} }, $callback;
         return;
     }
 
-    $self->{_inflight}->{$sha} = [$callback];
+    $self->{_inflight}->{$sha} = { callbacks => [$callback] };
 
     # choose a random player to download from
     my @players  = $self->system()->players();
     my $player   = $players[ rand @players ];
     my $baseurl  = $player->location();
-    my $full_uri = URI::WithBase->new( $uri, $baseurl );
+    my $full_uri = URI->new_abs( $uri, $baseurl );
 
     my $httpclient = $self->{_httpclient};
     unless ( defined $httpclient ) {
@@ -140,7 +140,7 @@ sub getAsync( $self, $uri, $callback ) {
 
     my ( $future, $request_failed );
     try {
-        $future = $httpclient->do_request( uri => $full_uri->abs() );
+        $future = $httpclient->do_request( uri => $full_uri );
     }
     catch {
         $self->system()->log( "aacache", "failed [$uri]: $_" );
@@ -149,8 +149,11 @@ sub getAsync( $self, $uri, $callback ) {
     };
     return if $request_failed;
 
+    # Keep the response and timeout chain alive until the request finishes.
+    $self->{_inflight}->{$sha}->{future} = $future;
+
     $future->on_done(
-        sub ($response) {
+        sub ( $response, @ ) {
             my ( $mime_type, $blob, $filename );
             try {
                 if ( $response->is_success() ) {
@@ -176,7 +179,7 @@ sub getAsync( $self, $uri, $callback ) {
     );
 
     $future->on_fail(
-        sub ($failure) {
+        sub ( $failure, @ ) {
             $self->system()->log( "aacache", "failed [$uri]: $failure" );
             $self->_finishGet( $sha, $uri, [ undef, undef, undef ] );
         }
@@ -191,8 +194,8 @@ sub _finishGet( $self, $sha, $uri, $cache_ref ) {
 
     $self->system()->log( "aacache", "miss [$uri]" );
 
-    my $callbacks = delete $self->{_inflight}->{$sha};
-    $_->( $sha, @$cache_ref ) for @$callbacks;
+    my $inflight = delete $self->{_inflight}->{$sha};
+    $_->( $sha, @$cache_ref ) for @{ $inflight->{callbacks} };
 }
 
 1;

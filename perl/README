@@ -56,6 +56,14 @@ the cache; temporary device removals during normal operation remain cached.
 Delete location_cache.json from that directory to start discovery without
 saved locations.
 
+ALBUM ART REQUESTS
+
+Album art downloads run asynchronously. Requests for the same URI share one
+download, which is retained until its response arrives or the 180-second
+upstream timeout expires. A timeout is logged by aacache and completes all
+waiting requests with an "Album art not found" response instead of leaving
+them pending.
+
 DEPENDENCIES
 
 This module requires these other modules and libraries:
